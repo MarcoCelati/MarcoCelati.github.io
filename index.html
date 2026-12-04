@@ -2103,7 +2103,7 @@ function fitView() { return viewForBox(WORLD, { pad: 24, kLo: 0.1, kHi: 1, open:
 function fitAll() { animateTo(fitView()); }
 function initialView() {
   fitK = fitView().k;
-  kMin = Math.min(0.3, fitK * 0.85);
+  kMin = Math.min(0.3, fitK * 0.7);
   if (narrow.matches) {
     view.k = 0.55; view.tx = W / 2 - GRID.col * 0.6 * view.k; view.ty = H / 2 - GRID.row * 2.5 * view.k;
   } else {
@@ -2890,7 +2890,7 @@ function buildOverview() {
   }
 }
 function updateOverview() {
-  const on = sized && view.k <= fitView().k * 1.02 && !state.selected && !state.route && !state.trace && !state.hover
+  const on = sized && view.k <= fitView().k * 0.9 && !state.selected && !state.route && !state.trace && !state.hover
     && !shell.classList.contains('is-list');
   if (on === overviewOn) return;
   overviewOn = on;
@@ -5343,7 +5343,7 @@ new ResizeObserver(() => {
   const cx = (W / 2 - view.tx) / view.k, cy = (H / 2 - view.ty) / view.k;
   W = r.width; H = r.height;
   fitK = fitView().k;
-  kMin = Math.min(0.3, fitK * 0.85);
+  kMin = Math.min(0.3, fitK * 0.7);
   if (refitAfterResize) { refitAfterResize = false; Object.assign(view, fitView()); applyView(); return; }
   view.tx = W / 2 - cx * view.k; view.ty = H / 2 - cy * view.k;
   applyView();
