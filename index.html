@@ -785,6 +785,8 @@ html.dialog-open { overflow: hidden; }
 .rd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .rd-actions:empty { display: none; }
 .rd-note { font-size: var(--fs-sm); color: var(--muted); }
+.tk-d-paper { margin: 10px 0 0; font-size: 0.9375rem; color: var(--ink-2); }
+.tk-d-paper .text-link { font-weight: 600; text-align: left; }
 .rd-actions a.btn { color: var(--ink); text-decoration: none; }
 .rd-body { max-width: 66ch; border-top: 1px solid var(--rule); padding-top: 6px; }
 .rd-body p { margin: 0 0 14px; font-family: var(--font-serif); font-size: 1.125rem; line-height: 1.6; color: var(--ink); }
@@ -2349,6 +2351,7 @@ function syncControls() {
   $$('[data-route]', routeChips).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.route === state.route)));
 }
 function selectNode(id, opts = {}) {
+  if (!opts.force && byId[id]) track('map-' + id, 'Clicked on the map: ' + byId[id].name);
   const n = byId[id];
   if (!n) return;
   ensureMapView(); resetDraw();
@@ -3162,7 +3165,8 @@ routeChips.innerHTML = ROUTES.map(r => `<button type="button" class="chip" data-
 routeChips.addEventListener('click', e => {
   const b = e.target.closest('[data-route]');
   if (!b) return;
-  if (state.route === b.dataset.route) clearSelection(); else activateRoute(b.dataset.route);
+  if (state.route === b.dataset.route) clearSelection();
+  else { activateRoute(b.dataset.route); track('chain-' + b.dataset.route, 'Followed chain: ' + b.textContent.trim()); }
 });
 const search = $('#map-search'), searchList = $('#search-list');
 search.placeholder = `Search ${NODES.length} commodities`;
@@ -3503,7 +3507,7 @@ const TRACKER_GROUPS = [
   // featured: the most watched trackers in each area, always shown; the rest sit behind a button
   { id: 'oil', name: 'Oil & Refining', intro: 'Refining margins, crude spreads and the shape of the oil curve.', featured: ['crack-spread', 'brent-wti'] },
   { id: 'gas', name: 'Gas, Power & NGLs', intro: 'Storage, LNG economics, power plant margins, and gas and propane against oil.', featured: ['gas-storage', 'lng-arb'] },
-  { id: 'farm', name: 'Fertilizers & Crops', intro: 'Fertilizer costs, crush margins and crop economics, from monthly prices.', featured: ['soy-crush', 'nitrogen-margin'] },
+  { id: 'farm', name: 'Fertilizers & Crops', intro: 'Fertilizer costs, crush margins and crop economics, from monthly prices.', featured: ['urea-wheat', 'nitrogen-margin'] },
 ];
 const DELTAS = { D: [['1W', 7], ['1M', 30], ['1Y', 365]], W: [['1W', 7], ['1M', 28], ['1Y', 364]], M: [['1M', 31], ['1Y', 365]] };
 const RANGES = {
@@ -3887,6 +3891,33 @@ const TRACKERS = [
     what: 'Urea is made from ammonia, and ammonia from natural gas, so gas is most of what a tonne of urea costs to make. This subtracts the gas bill, about 22 million Btu per tonne, from the world urea price, for producers paying European (TTF) and U.S. (Henry Hub) gas prices.',
     read: 'When the European margin nears zero, plants there cut output, as many did in 2021 and 2022, while U.S. producers on cheap gas kept running. The lower chart shows the farmer’s side: how many tonnes of corn pay for a tonne of urea. High readings, as in 2008 and 2021–22, can shift acres from corn to soybeans. Freight, other costs and plant efficiency are left out.',
     notes: () => ['World Bank monthly prices. Urea is the Middle East export price (Black Sea before March 2022); corn is the U.S. Gulf export price.'],
+    sources: ['wb'],
+  }),
+  tracker({
+    id: 'urea-wheat', group: 'farm', sector: 'fert', freq: 'M',
+    title: 'Urea-to-wheat ratio', q: 'How many tonnes of wheat it takes to buy a tonne of urea',
+    unit: 't of wheat per t of urea', fmt: F.num(2), dfmt: F.dNum(2), yfmt: F.num(1), nodes: ['urea', 'wheat'],
+    years: 70, span: 'since 1960', range: 0, paper: 'paper-delayed-fertilizer',
+    calc(M) {
+      const main = seriesJoin([M.urea, M.wheat], (U, W) => U / W);
+      let rec = null;
+      main.V.forEach((v, i) => { if (v != null && (!rec || v > rec.v)) rec = { v, t: main.T[i] }; });
+      return { main, rec, lines: [{ key: 'main', name: 'Urea ÷ wheat', color: 'var(--cc)', s: main, area: true }] };
+    },
+    status(r) {
+      const st = r.stats, v = r.last.v;
+      const text = st ? `${F.num(1)(v / st.mean)}× its average since 1960 (${F.num(2)(st.mean)}). The record is ${F.num(2)(r.rec.v)}, in ${fmtWhen(r.rec.t, 'M')}.` : '';
+      if (st && v >= st.mean * 1.25) return { label: 'Fertilizer expensive for farmers', sym: '▲', text };
+      if (st && v <= st.mean * 0.8) return { label: 'Fertilizer cheap for farmers', sym: '▼', text };
+      return { label: 'Near its long-run average', sym: '●', text };
+    },
+    how(r, o, M) {
+      const t = r.last.t;
+      return `urea ($/t) ÷ wheat ($/t)\n= ${usd0(valAt(M.urea, t))} ÷ ${usd0(valAt(M.wheat, t))}\n= ${F.num(2)(r.last.v)} t of wheat per t of urea`;
+    },
+    what: 'How many tonnes of wheat a farmer has to sell to pay for one tonne of urea, the most widely used nitrogen fertilizer. World Bank monthly prices, back to 1960.',
+    read: 'The higher it goes, the less nitrogen farmers can afford to put on their crops, which cuts yields and grain protein in the following harvest. In April 2026, after the Strait of Hormuz closed, it reached a record 3.04, well above its 2008 high of 2.52. That spike is the subject of my paper on the 2027 grain harvest.',
+    notes: () => ['World Bank monthly prices: urea is the Middle East export price (Black Sea before March 2022) and wheat is U.S. hard red winter. Freight and local prices are left out, so what a given farmer pays will differ.'],
     sources: ['wb'],
   }),
   tracker({
@@ -4392,12 +4423,12 @@ function drawMeter(el, tk, r) {
     const zs = s.sd > 0 ? `${s.z < 0 ? '−' : '+'}${Math.abs(s.z).toFixed(1)}σ` : '';
     const pc = x => `${Math.round(x * 100)}%`;
     m = { pos: at(r.last.v), left: tk.yfmt(s.min), right: tk.yfmt(s.max),
-      mid: s.sd > 0 ? `${zs.replace('σ', '')} std dev from ${s.years}-yr average` : `${s.years}-yr range`,
+      mid: s.sd > 0 ? `${zs.replace('σ', '')} std dev from ${tk.span ? `the average ${tk.span}` : `${s.years}-yr average`}` : (tk.span ? `Range ${tk.span}` : `${s.years}-yr range`),
       avgLabel: `avg ${tk.fmt(s.mean)}`,
       zero: s.min < 0 && s.max > 0 ? at(0) : null,
       bands: s.sd > 0 ? [3, 2, 1].map(k => [k, at(s.mean - k * s.sd), at(s.mean + k * s.sd)]) : null,
       avg: s.mean != null ? at(s.mean) : null,
-      label: `${s.years}-year range ${tk.yfmt(s.min)} to ${tk.yfmt(s.max)}, average ${tk.yfmt(s.mean)}.` +
+      label: `${tk.span ? `Range ${tk.span}` : `${s.years}-year range`} ${tk.yfmt(s.min)} to ${tk.yfmt(s.max)}, average ${tk.yfmt(s.mean)}.` +
         (s.sd > 0 ? ` The latest reading is ${zs.replace('σ', '')} standard deviations from the average. It stayed within 1 standard deviation ${pc(s.within[0])} of the time, within 2 ${pc(s.within[1])} and within 3 ${pc(s.within[2])}.` : '') };
   }
   if (!m) { el.hidden = true; return; }
@@ -4810,7 +4841,7 @@ function openTracker(id, fromHash) {
   if (!tk) return;
   if (!M) { pendingOpen = id; return; }
   const st = tkState[id];
-  if (openId !== id) lastFocus = document.activeElement;
+  if (openId !== id) { lastFocus = document.activeElement; track('tracker-' + id, 'Opened tracker: ' + tk.title); }
   openId = id;
   dlg.className = `tk-dialog s-${tk.sector}`;
   dlg.innerHTML = `<div class="tk-d">
@@ -4818,7 +4849,8 @@ function openTracker(id, fromHash) {
       <span class="tk-kind"><span class="swatch"></span>${esc(GROUP_NAMES[tk.group])} · ${FREQ_LABEL[tk.freq]}</span>
       <button type="button" class="icon-btn" data-close aria-label="Close">${ICON_CLOSE}</button>
     </div>
-    <div><h2 class="tk-d-title" id="tk-d-title" tabindex="-1">${esc(tk.title)}</h2><p class="tk-d-q">${esc(tk.q)}</p></div>
+    <div><h2 class="tk-d-title" id="tk-d-title" tabindex="-1">${esc(tk.title)}</h2><p class="tk-d-q">${esc(tk.q)}</p>
+    ${tk.paper && PAPERS.find(p => p.id === tk.paper) ? `<p class="tk-d-paper">From my research: <button type="button" class="text-link" data-tk-paper="${tk.paper}">${esc(PAPERS.find(p => p.id === tk.paper).title)} →</button></p>` : ''}</div>
     <div class="tk-d-summary" id="tk-d-summary"></div>
     <div class="tk-controls" id="tk-d-controls">${controlsHTML(tk, st)}</div>
     <div class="tk-chart-wrap" id="tk-d-chart"></div>
@@ -4843,6 +4875,8 @@ dlg.addEventListener('close', () => {
 });
 dlg.addEventListener('click', e => {
   if (e.target === dlg) { closeTracker(); return; }
+  const pp = e.target.closest('[data-tk-paper]');
+  if (pp) { const pid = pp.dataset.tkPaper; closeTracker(); openPaper(pid); return; }
   const b = e.target.closest('button');
   if (!b) return;
   const tk = TRACKER_BY_ID[openId], st = tk && tkState[openId];
@@ -5089,6 +5123,7 @@ function pricesHTML() {
   </div>`;
 }
 function openPrices() {
+  track('all-prices', 'Opened All prices');
   if (!M) return;
   prDlg.innerHTML = pricesHTML();
   if (!prDlg.open) { try { prDlg.showModal(); } catch (e) { prDlg.setAttribute('open', ''); } }
@@ -5263,6 +5298,48 @@ paperGrid.addEventListener('click', e => {
   scrollToMap();
   selectNode(b.dataset.show, { force: true });
 });
+/* ---------- visitor stats: GoatCounter (no cookies, nothing personal), on the live site only ----------
+   Page views, where visitors come from, countries and devices are counted by GoatCounter itself; the events below add
+   what people actually do. Share links as …/?campaign=cv (or linkedin, an application's name) to see which one worked.
+   Visit …/#toggle-goatcounter once in each of your own browsers to stop counting yourself. */
+const STATS_HOSTS = ['marcocelati.github.io', 'marcocelati.com', 'www.marcocelati.com'];
+const STATS_ON = STATS_HOSTS.includes(location.hostname);
+const statsQueue = [], statsSent = new Set();
+function statsSend(ev) {
+  try { window.goatcounter.count({ path: ev[0], title: ev[1], event: true }); } catch (e) { /* blocked or offline */ }
+}
+function track(name, title, once) {
+  if (!STATS_ON) return;
+  if (once) { if (statsSent.has(name)) return; statsSent.add(name); }
+  const ev = [name, title || name];
+  if (window.goatcounter && window.goatcounter.count) statsSend(ev); else statsQueue.push(ev);
+}
+if (STATS_ON) {
+  const gc = document.createElement('script');
+  gc.async = true;
+  gc.src = 'https://gc.zgo.at/count.js';
+  gc.dataset.goatcounter = 'https://marcocelati.goatcounter.com/count';
+  gc.onload = () => { if (window.goatcounter && window.goatcounter.count) statsQueue.splice(0).forEach(statsSend); };
+  document.head.appendChild(gc);
+  // how far people get: each section counted once per visit
+  const SECTION_NAMES = { map: 'Commodity Map', monitor: 'Spreads & Margins', research: 'Research', about: 'About' };
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(entries => entries.forEach(en => {
+      if (en.isIntersecting) { track('section-' + en.target.id, 'Reached ' + SECTION_NAMES[en.target.id], true); io.unobserve(en.target); }
+    }), { threshold: 0.2 });
+    Object.keys(SECTION_NAMES).forEach(id => { const el = document.getElementById(id); if (el) io.observe(el); });
+  }
+  // contact: the strongest signal there is
+  const li = document.querySelector('.contact a[href*="linkedin.com"]');
+  if (li) li.addEventListener('click', () => track('contact-linkedin', 'Clicked LinkedIn'));
+  document.addEventListener('copy', () => {
+    const sel = window.getSelection && window.getSelection();
+    const n = sel && sel.anchorNode;
+    const el = n && (n.nodeType === 1 ? n : n.parentElement);
+    if (el && el.closest && el.closest('.email')) track('contact-email', 'Copied email address', true);
+  });
+}
+
 /* ---------- paper reader: text and figures load from data/papers.json the first time one is opened ---------- */
 const rdDlg = $('#paper-dialog');
 let PAPER_TEXT = null, DL = null;
@@ -5280,6 +5357,7 @@ async function openPaper(id) {
   const p = PAPERS.find(x => x.id === id);
   if (!p) return;
   rdDlg.dataset.paper = id;
+  track('paper-' + id, 'Opened: ' + p.title);
   rdDlg.classList.toggle('is-deck', !!p.deck);
   rdDlg.innerHTML = `<div class="tk-d rd">
     <div class="tk-d-top"><span class="mono-label">${esc(p.kind)} · ${esc(p.year)}</span><button type="button" class="icon-btn" data-rd-close aria-label="Close">${ICON_CLOSE}</button></div>
@@ -5307,8 +5385,11 @@ async function openPaper(id) {
 function closePaper() { if (rdDlg.open) rdDlg.close(); else rdDlg.removeAttribute('open'); }
 rdDlg.addEventListener('click', async e => {
   if (e.target === rdDlg || e.target.closest('[data-rd-close]')) { closePaper(); return; }
+  const a = e.target.closest('.rd-actions a');
+  if (a) { track('pdf-' + rdDlg.dataset.paper, 'Opened the PDF: ' + rdDlg.dataset.paper); return; }
   const b = e.target.closest('[data-rd-pdf]');
   if (!b || !DL || !PAPER_TEXT) return;
+  track('pdf-' + rdDlg.dataset.paper, 'Downloaded the PDF: ' + rdDlg.dataset.paper);
   const t = PAPER_TEXT[rdDlg.dataset.paper], note = $('.rd-note', rdDlg);
   b.disabled = true; note.textContent = '';
   try {

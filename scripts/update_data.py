@@ -47,6 +47,7 @@ UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
 DAILY_START = dt.date(2015, 1, 1)     # how much daily history the site keeps
 WEEKLY_START = dt.date(2004, 1, 1)
 MONTHLY_START = "2000-01"
+LONG_MONTHLY_START = {"urea": "1960-01", "wheat": "1960-01"}   # the urea-to-wheat tracker uses all World Bank history
 SNAP_KEEP_DAYS = 150                  # raw values from the daily page
 SPARK_KEEP_DAYS = 1100                # spark spread history (built up day by day)
 HEAT_RATE = 7.0                       # MMBtu/MWh, the heat rate EIA uses for its spark spreads
@@ -379,9 +380,11 @@ def world_bank():
         if not m:
             continue
         mk = f"{m.group(1)}-{m.group(2)}"
-        if mk < MONTHLY_START:
+        if mk < min(MONTHLY_START, *LONG_MONTHLY_START.values()):
             continue
         for key, idx in cols.items():
+            if mk < LONG_MONTHLY_START.get(key, MONTHLY_START):
+                continue
             val = to_float(r[idx])
             if val is not None:
                 series[key][mk] = val
