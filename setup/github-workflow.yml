@@ -1,12 +1,16 @@
 # Downloads the latest free market data, saves it to data/market.json and
-# publishes the site with GitHub Pages. Runs twice a day on weekdays, once on
-# Saturdays, whenever you change the site, and when you press "Run workflow".
+# publishes the site with GitHub Pages. EIA posts each day's closing prices the
+# next working day, in the US afternoon, so on weekdays it checks every hour
+# from 16:23 to 03:23 UTC (17:23 to 04:23 in Madrid), plus once each morning.
+# It republishes the site only when something changed, whenever you change the
+# site, and when you press "Run workflow".
 name: Update market data and publish
 
 on:
   schedule:
-    - cron: '17 11 * * 1-6'   # 11:17 UTC, Monday to Saturday
-    - cron: '47 21 * * 1-5'   # 21:47 UTC, Monday to Friday
+    - cron: '17 11 * * 1-6'     # 11:17 UTC, Monday to Saturday
+    - cron: '23 16-23 * * 1-5'  # every hour 16:23-23:23 UTC, Monday to Friday
+    - cron: '23 0-3 * * 2-6'    # every hour 00:23-03:23 UTC, Tuesday to Saturday
   workflow_dispatch:
   push:
     branches: [main]
@@ -23,6 +27,8 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.save.outputs.changed }}
     steps:
       - uses: actions/checkout@v5
 
@@ -37,10 +43,13 @@ jobs:
         run: python scripts/update_data.py
 
       - name: Save new data to the repository
+        id: save
         run: |
           if git diff --quiet -- data/market.json; then
             echo "No new data since the last run."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add data/market.json
@@ -49,18 +58,18 @@ jobs:
           fi
 
       - name: Prepare the site for GitHub Pages
-        if: ${{ vars.PUBLISH_WITH_NETLIFY != 'true' }}
+        if: ${{ vars.PUBLISH_WITH_NETLIFY != 'true' && (steps.save.outputs.changed == 'true' || github.event_name != 'schedule') }}
         uses: actions/configure-pages@v5
 
       - name: Package the site
-        if: ${{ vars.PUBLISH_WITH_NETLIFY != 'true' }}
+        if: ${{ vars.PUBLISH_WITH_NETLIFY != 'true' && (steps.save.outputs.changed == 'true' || github.event_name != 'schedule') }}
         uses: actions/upload-pages-artifact@v4
         with:
           path: .
 
   deploy:
     needs: update
-    if: ${{ vars.PUBLISH_WITH_NETLIFY != 'true' }}
+    if: ${{ vars.PUBLISH_WITH_NETLIFY != 'true' && (needs.update.outputs.changed == 'true' || github.event_name != 'schedule') }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
