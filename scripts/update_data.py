@@ -36,6 +36,7 @@ import re
 import statistics
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
@@ -146,6 +147,10 @@ def fetch(url: str, tries: int = 3, timeout: int = 60) -> bytes:
             return data
         except Exception as exc:  # noqa: BLE001 - report any network problem
             last = exc
+            if isinstance(exc, urllib.error.HTTPError):   # keep the server's explanation
+                reason = " ".join(exc.read(300).decode("utf-8", "replace").split())
+                key = os.environ.get("EIA_API_KEY", "").strip()
+                last = f"{exc} {reason.replace(key, '***') if key else reason}"
             time.sleep(2 * (attempt + 1))
     # never let the API key reach logs or market.json, which are public
     safe = re.sub(r"api_key=[^&]*", "api_key=***", url)
