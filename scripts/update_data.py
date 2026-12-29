@@ -345,8 +345,7 @@ def eia_daily_page():
             continue
         rows[key] = (p, to_float(pct.replace("+", "")) if pct else None)
     if "wti" not in rows or "brent" not in rows:
-        log(f"petroleum table as received: {petro[:8]}")
-        raise ValueError(f"WTI/Brent rows missing; table starts {petro[:4]}"[:290])
+        raise ValueError("WTI/Brent rows missing")
 
     spark = []
     spark_table = next((t for t in tables if any("Spark Spread" in c for r in t[:3] for c in r)), None)
