@@ -5077,10 +5077,21 @@ const TAPE = [
 function renderTape() {
   const page = MARKET.page, items = $('#tape-items');
   $('#tape').classList.remove('is-loading');
-  if (!page || !page.prices) { $('#tape').hidden = true; return; }
-  $('#tape-label').textContent = `Close · ${fmtDay(dayNum(page.date))}`;
-  items.innerHTML = TAPE.filter(t => page.prices[t.key] != null).map(t => {
-    const v = page.prices[t.key], p = page.pct[t.key];
+  // EIA's daily page when it is at least as recent as the price history, otherwise the history
+  const rows = TAPE.map(t => {
+    const se = M[t.key], L = se && seriesLast(se);
+    if (page && page.prices && page.prices[t.key] != null && (!L || dayNum(page.date) >= L.t)) {
+      return { ...t, v: page.prices[t.key], p: page.pct[t.key], when: dayNum(page.date) };
+    }
+    if (!L) return null;
+    const prev = L.i > 0 ? se.V[L.i - 1] : null;
+    // the history series is conventional gasoline, not the RBOB the daily page quotes
+    return { ...t, label: t.key === 'gas_nyh' ? 'Gasoline' : t.label, v: L.v, p: prev ? (L.v - prev) / Math.abs(prev) * 100 : null, when: L.t };
+  }).filter(Boolean);
+  if (!rows.length) { $('#tape').hidden = true; return; }
+  $('#tape-label').textContent = `Close · ${fmtDay(Math.min(...rows.map(r => r.when)))}`;
+  items.innerHTML = rows.map(t => {
+    const v = t.v, p = t.p;
     const chg = p != null ? `${arrowFor(p)} ${nf(p, 1)}%` : '';
     return `<li><button type="button" class="tape-item" data-node="${t.node}" aria-label="${esc(t.label)} ${usd2(v)} per ${esc(t.unit.split('/')[1])}${p != null ? `, ${p > 0 ? 'up' : p < 0 ? 'down' : 'flat'} ${nf(p, 1)}% on the day` : ''}. Show on the map" title="${esc(t.unit)}"><span class="tape-name">${esc(t.label)}</span><span class="tape-val">${usd2(v)}</span><span class="tape-chg${p > 0 ? ' up' : p < 0 ? ' down' : ''}">${chg}</span></button></li>`;
   }).join('');
