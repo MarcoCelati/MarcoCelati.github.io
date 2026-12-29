@@ -3,7 +3,8 @@
 Commodity Atlas: daily market data update.
 
 Downloads free, public commodity prices and writes data/market.json, which the
-website's trackers read. No API keys are needed. Run it by hand with
+website's trackers read. The EIA price history needs a free API key in the
+EIA_API_KEY environment variable (https://www.eia.gov/opendata/register.php). Run it with
 
     pip install -r scripts/requirements.txt
     python scripts/update_data.py
@@ -30,10 +31,12 @@ from __future__ import annotations
 import datetime as dt
 import io
 import json
+import os
 import re
 import statistics
 import sys
 import time
+import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
@@ -144,7 +147,9 @@ def fetch(url: str, tries: int = 3, timeout: int = 60) -> bytes:
         except Exception as exc:  # noqa: BLE001 - report any network problem
             last = exc
             time.sleep(2 * (attempt + 1))
-    raise RuntimeError(f"could not download {url}: {last}")
+    # never let the API key reach logs or market.json, which are public
+    safe = re.sub(r"api_key=[^&]*", "api_key=***", url)
+    raise RuntimeError(f"could not download {safe}: {last}")
 
 
 def to_float(x):
@@ -235,19 +240,25 @@ def encode_monthly(points: dict, decimals=3):
 # EIA
 # --------------------------------------------------------------------------
 
-def eia_history(cat: str, sid: str, freq: str):
-    import xlrd  # .xls reader
-    raw = fetch(f"https://www.eia.gov/dnav/{cat}/hist_xls/{sid}{freq}.xls")
-    book = xlrd.open_workbook(file_contents=raw)
-    sheet = book.sheet_by_name("Data 1")
+def eia_history(cat: str, sid: str, freq: str, max_age: int | None = 30):
+    """One EIA series from the official API, oldest first."""
+    key = os.environ.get("EIA_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("EIA_API_KEY is not set")
+    query = urllib.parse.urlencode({
+        "api_key": key, "sort[0][column]": "period", "sort[0][direction]": "desc", "length": 5000})
+    series = f"{'PET' if cat == 'pet' else 'NG'}.{sid}.{freq.upper()}"
+    rows = json.loads(fetch(f"https://api.eia.gov/v2/seriesid/{series}?{query}"))["response"]["data"]
     out = []
-    for i in range(3, sheet.nrows):
-        d, v = sheet.cell_value(i, 0), to_float(sheet.cell_value(i, 1))
-        if d in ("", None) or v is None:
-            continue
-        out.append((xlrd.xldate_as_datetime(d, book.datemode).date(), v))
+    for row in rows:
+        v = to_float(row.get("value"))
+        if v is not None:
+            out.append((parse_iso(row["period"]), v))
+    out.sort()
     if len(out) < 100:
         raise ValueError(f"{sid}: only {len(out)} rows")
+    if max_age is not None and (dt.date.today() - out[-1][0]).days > max_age:
+        raise ValueError(f"{sid}: newest value is {out[-1][0]}, too old")
     return out
 
 
@@ -434,8 +445,8 @@ def cushing_analysis(cushing_weekly):
     """EIA stopped publishing NYMEX futures in April 2024. Their history still shows how
     the 1-2 month spread behaved at each level of Cushing stocks, which the site uses as
     a live signal for contango vs backwardation."""
-    m1 = dict(eia_history("pet", "RCLC1", "d"))
-    m2 = dict(eia_history("pet", "RCLC2", "d"))
+    m1 = dict(eia_history("pet", "RCLC1", "d", max_age=None))  # ended 2024
+    m2 = dict(eia_history("pet", "RCLC2", "d", max_age=None))  # ended 2024
     pairs = []
     for week_end, stocks in cushing_weekly:
         if week_end < dt.date(2010, 1, 1):
@@ -643,6 +654,8 @@ def main() -> int:
     OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
     log(f"{'Updated' if changed else 'No changes in'} {OUT.relative_to(ROOT)} ({OUT.stat().st_size / 1024:.0f} KB)")
     failed = [n for n, s in sources.items() if not s["ok"]]
+    for n in failed:
+        print(f"::warning title=Data source failed::{n}: {sources[n]['error']}")
     return 1 if len(failed) == len(sources) else 0
 
 

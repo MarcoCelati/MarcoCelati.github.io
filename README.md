@@ -86,7 +86,8 @@ commit.
 | World Bank Pink Sheet | Monthly gas, fertilizer, grain, oilseed and vegetable oil prices | Early each month |
 | USDA Economic Research Service | Monthly ethanol and farm corn prices | Monthly |
 
-All of these are free and need no account or API key. Values from EIA's daily
+All of these are free. The EIA price history and weekly reports come from EIA's
+API, which needs a free key saved as a repository secret named `EIA_API_KEY`. Values from EIA's daily
 page are shown as preliminary until EIA's official history catches up. If a
 source is down, the site keeps the last good data and says so under
 **Spreads & Margins**.

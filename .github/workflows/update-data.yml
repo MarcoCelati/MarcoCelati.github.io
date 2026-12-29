@@ -36,10 +36,12 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install the two small libraries the script needs
+      - name: Install the small library the script needs
         run: pip install -r scripts/requirements.txt
 
       - name: Download the latest prices
+        env:
+          EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
         run: python scripts/update_data.py
 
       - name: Save new data to the repository
