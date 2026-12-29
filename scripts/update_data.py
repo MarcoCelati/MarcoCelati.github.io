@@ -47,6 +47,8 @@ OUT = ROOT / "data" / "market.json"
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/124.0 Safari/537.36 CommodityAtlasData/1.0")
+# the official API is made for scripts, so say plainly who is calling
+API_UA = "CommodityDashboard/1.0 (+https://marcocelati.github.io)"
 
 DAILY_START = dt.date(2015, 1, 1)     # how much daily history the site keeps
 WEEKLY_START = dt.date(2004, 1, 1)
@@ -139,7 +141,8 @@ def fetch(url: str, tries: int = 3, timeout: int = 60) -> bytes:
     last = None
     for attempt in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+            req = urllib.request.Request(url, headers={"User-Agent": API_UA if url.startswith("https://api.eia.gov/") else UA,
+                                                        "Accept": "*/*"})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = resp.read()
             if not data:
