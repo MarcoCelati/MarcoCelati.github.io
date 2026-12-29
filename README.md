@@ -46,8 +46,7 @@ You don't need to install anything.
    After a minute or two the run turns green and your site is live.
    The address is shown under **Settings → Pages**.
 
-From then on, the site checks for new prices twice every weekday and on
-Saturdays, and republishes itself. You don't have to do anything.
+From then on, the site checks for new prices four times a day, and republishes itself. You don't have to do anything.
 
 ## Get it on Google
 
